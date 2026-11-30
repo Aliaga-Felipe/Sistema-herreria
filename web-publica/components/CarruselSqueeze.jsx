@@ -6,26 +6,27 @@ import { precioPublico } from '../api.js'
 // ---------------------------------------------------------------------
 // CARRUSEL DE PRODUCTOS DESTACADOS
 //
-// Una tira horizontal de paneles: se ve un producto principal grande y, a
-// su derecha, un fragmento más chico del siguiente asomando. El principal
-// es el que se nombra debajo, en ".csq-info". Es el mismo formato en
-// celular y en computadora (antes, en computadora, era un carrusel
-// "squeeze" con columnas comprimidas y listones; ver #78 y #80):
+// Se ven tres productos a la vez: el anterior a la izquierda, el actual
+// al centro y el siguiente a la derecha. Todos los paneles tienen la
+// misma proporción que las fotos de producto (4:5, ver #81) y la foto se
+// muestra entera, sin recortar. El del centro es el que se nombra debajo,
+// en ".csq-info". Antes el principal era apaisado y la foto se recortaba
+// con "object-fit: cover" (ver #78, #80 y #81).
 //
-// - Se pasa de producto haciendo clic (o tocando) el que asoma, con las
-//   flechas de arriba, con las flechas del teclado o con los puntos
-//   indicadores de abajo.
-// - Con el dedo se puede deslizar (celular/tablet). Con el mouse NO se
-//   arrastra: en computadora se avanza haciendo clic en el próximo.
-// - En celular el principal es cuadrado y ocupa el 85 % del ancho, con el
-//   siguiente asomando (igual que en la versión 1.3.1); al pasar, la tira
-//   se desliza.
-// - En computadora el principal ocupa el 72 % del ancho de la sección,
-//   apaisado y con el alto limitado (para no llenar toda la pantalla en un
-//   monitor ancho), y el siguiente se ve entero como una columna
-//   comprimida en el resto, como el formato "squeeze" de 1.3.1. Al pasar,
-//   el principal se cierra hacia la izquierda, la columna se abre hasta
-//   ser el nuevo principal y entra la columna del que sigue.
+// - En computadora el actual se ve más grande y los de los costados un
+//   poco más chicos y atenuados, para que quede claro cuál es el
+//   seleccionado.
+// - En celular el actual va al centro y los otros dos asoman a los
+//   costados (tres fotos enteras en fila quedarían muy chicas).
+// - Se pasa de producto haciendo clic (o tocando) el de un costado, con
+//   las flechas de arriba, con las flechas del teclado o con los puntos
+//   indicadores de abajo. Con el dedo también se desliza; con el mouse
+//   no se arrastra.
+//
+// Cada producto se dibuja una sola vez, posicionado según su distancia
+// al actual (-1 anterior, 0 actual, 1 siguiente; los demás quedan
+// ocultos fuera de la vista). Al avanzar solo cambia esa distancia y la
+// posición se anima con una transición CSS.
 //
 // No usa Tailwind/shadcn/TypeScript (este proyecto no los usa). Los
 // estilos viven en public.css (clases "csq-*") y usan la misma paleta y
@@ -41,18 +42,16 @@ const numero = valor => (typeof valor === 'number' ? `${valor}px` : valor)
 const clases = (...partes) => partes.filter(Boolean).join(' ')
 
 // Ancho del contenedor (no de la ventana) por debajo del cual el carrusel
-// usa la separación de celular.
+// usa el formato de celular.
 const ANCHO_MOVIL = 640
-// Parte del ancho del carrusel que ocupa el producto principal: en
-// celular (el resto es lo que asoma del siguiente) y en computadora (el
-// resto es la columna comprimida del siguiente).
-const FRACCION_MOVIL = 0.85
-const FRACCION_ESCRITORIO = 0.72
-// Proporción (ancho / alto) del principal en computadora, antes de limitar
-// el alto con "alturaMaxima".
-const RELACION_ESCRITORIO = 4 / 3
+// Parte del ancho del carrusel que ocupa el producto actual en celular
+// (lo que sobra es lo que asoma de los costados).
+const FRACCION_MOVIL = 0.68
+// Tamaño de los productos de los costados respecto del actual.
+const ESCALA_COSTADO_MOVIL = 0.9
+const ESCALA_COSTADO_ESCRITORIO = 0.8
 // Separación entre paneles en celular (más chica que la de computadora
-// para que el siguiente asome lo suficiente).
+// para que los costados asomen lo suficiente).
 const SEPARACION_MOVIL = 12
 // Distancia mínima (px) de un deslizamiento para pasar de producto.
 const UMBRAL_DESLIZAR = 50
@@ -60,7 +59,7 @@ const UMBRAL_DESLIZAR = 50
 // pasa a ser un arrastre (evita cambiar de producto con un toque torcido).
 const HOLGURA_ARRASTRE = 8
 
-// Mide el ancho del propio carrusel con ResizeObserver: la separación
+// Mide el ancho del propio carrusel con ResizeObserver: el formato
 // depende del espacio que le deja la página, no del ancho de la ventana.
 function useAnchoContenedor(ref, activo) {
   const [ancho, setAncho] = useState(null)
@@ -95,24 +94,32 @@ function usePrefiereMenosMovimiento() {
   return prefiere
 }
 
+// Distancia de "indice" a "actual" en una lista circular de "total"
+// productos, en el rango (-total/2, total/2]: con 3 o más productos, el
+// anterior queda en -1 y el siguiente en 1.
+function distanciaCircular(indice, actual, total) {
+  let d = (((indice - actual) % total) + total) % total
+  if (d > total / 2) d -= total
+  return d
+}
+
 export default function CarruselSqueeze({
   productos,
   moneda = 'ARS',
   indiceInicial = 0,
   // Progreso 0→1 de scroll para la entrada de los paneles (la misma idea
   // que arma el título letra por letra en DestacadosAnimados.jsx: cada
-  // panel entra desde el costado que le toca según su posición en la
-  // fila, y converge al centro). Si no se pasa, los paneles aparecen
-  // directamente en su lugar, sin animación de entrada.
+  // panel entra desde el costado que le toca y converge al centro). Si no
+  // se pasa, los paneles aparecen directamente en su lugar.
   progresoEntrada,
-  // Alto máximo del carrusel en computadora.
-  alturaMaxima = 'min(520px, 66vh)',
-  // Los productos de este catálogo se muestran en cuadrado (misma
-  // proporción que las fotos del panel de producto).
-  relacionImagen = 1,
-  separacion = 16,
+  // Alto máximo del producto actual en computadora (para no llenar toda
+  // la pantalla en un monitor ancho).
+  alturaMaxima = 'min(560px, 70vh)',
+  // Proporción (ancho / alto) de los paneles: la de las fotos de producto.
+  relacionImagen = 4 / 5,
+  separacion = 24,
   radio = 4,
-  duracion = 900,
+  duracion = 700,
   autoplay = false,
   intervalo = 6000,
   controles = true,
@@ -123,18 +130,12 @@ export default function CarruselSqueeze({
   const total = productos.length
   const envolver = i => ((i % total) + total) % total
 
-  // En la tira alcanza con el principal y el que asoma: el resto queda
-  // fuera de la vista y se agrega recién al avanzar.
-  const visibles = Math.min(total, 2)
-
   const raiz = useRef(null)
   const anchoContenedor = useAnchoContenedor(raiz, total > 0)
   const movil = anchoContenedor !== null && anchoContenedor < ANCHO_MOVIL
-  const movilRef = useRef(movil)
-  movilRef.current = movil
-  // Hasta medir el contenedor no se sabe si es celular o computadora: los
-  // anchos de los paneles se aplican sin animación hasta entonces, para
-  // que no se vean cambiar al cargar la página.
+  // Hasta medir el contenedor no se sabe si es celular o computadora: las
+  // posiciones se aplican sin animación hasta entonces, para que no se
+  // vean moverse al cargar la página.
   const [medido, setMedido] = useState(false)
   useEffect(() => {
     if (anchoContenedor === null || medido) return
@@ -144,103 +145,37 @@ export default function CarruselSqueeze({
   const reducido = usePrefiereMenosMovimiento()
   const ms = reducido ? 0 : duracion
 
-  // Controles, puntos e info: aparecen con un simple fade (igual que el
-  // subtítulo/CTA de arriba) sobre la segunda mitad del mismo progreso de
-  // entrada que usan los paneles, para que no salten a la vista antes de
-  // que la fila termine de armarse.
+  // Controles, puntos e info: aparecen con un simple fade sobre la
+  // segunda mitad del mismo progreso de entrada que usan los paneles.
   const entradaInterna = useMotionValue(1)
   const fuenteEntrada = progresoEntrada ?? entradaInterna
   const opacidadAuxiliar = useTransform(fuenteEntrada, [0.5, 1], [0, 1])
 
   const ids = useId()
-  const semilla = useRef(0)
 
-  const ventanaInicial = () =>
-    Array.from({ length: visibles }, (_, p) => ({ key: semilla.current++, indice: envolver(indiceInicial + p) }))
+  // "anterior" es el producto que estaba al centro antes del último
+  // cambio: sirve para saber qué paneles se mueven un solo lugar (esos se
+  // animan) y cuáles saltan de un costado al otro por fuera de la vista
+  // (esos se reubican sin animación).
+  const inicial = total ? envolver(indiceInicial) : 0
+  const [estado, setEstado] = useState({ actual: inicial, anterior: inicial })
+  const actual = total ? Math.min(estado.actual, total - 1) : 0
+  const anterior = total ? Math.min(estado.anterior, total - 1) : 0
 
-  const [tarjetas, setTarjetas] = useState(ventanaInicial)
-  const [columna, setColumna] = useState(0)
-  const columnaRef = useRef(0)
-  const haciaAdelante = useRef(true)
-  const [desplazado, setDesplazado] = useState(0)
-  const [quieto, setQuieto] = useState(false)
   const [pausado, setPausado] = useState(false)
   // Desplazamiento (px) que sigue al dedo mientras se desliza.
   const [arrastre, setArrastre] = useState(0)
+  const [arrastrando, setArrastrando] = useState(false)
   const gesto = useRef(null)
   const evitarClick = useRef(false)
-  const temporizadores = useRef([])
-
-  useEffect(() => () => temporizadores.current.forEach(clearTimeout), [])
-
-  const abierto = tarjetas[-columna]?.indice ?? indiceInicial
-
-  // Reordena la tira al terminar el movimiento: la deja del largo
-  // "visible" y pone los contadores en cero, sin animar nada en ese
-  // instante (misma foto, distinta contabilidad interna).
-  const asentar = useCallback(() => {
-    setTarjetas(tira => (haciaAdelante.current ? tira.slice(-visibles) : tira.slice(0, visibles)))
-    columnaRef.current = 0
-    setColumna(0)
-    setDesplazado(0)
-    setQuieto(true)
-  }, [visibles])
-
-  useLayoutEffect(() => {
-    if (!quieto) return
-    const id = requestAnimationFrame(() => setQuieto(false))
-    return () => cancelAnimationFrame(id)
-  }, [quieto])
 
   const avanzar = useCallback(
     by => {
       if (total < 2 || by === 0) return
-      temporizadores.current.forEach(clearTimeout)
-      temporizadores.current = []
-      haciaAdelante.current = by > 0
-
-      if (by > 0) {
-        setTarjetas(tira => [
-          ...tira,
-          ...Array.from({ length: by }, (_, k) => ({ key: semilla.current++, indice: envolver(tira[tira.length - 1].indice + 1 + k) })),
-        ])
-        columnaRef.current -= by
-        setColumna(columnaRef.current)
-        setDesplazado(s => s - by)
-        // Si venía de un deslizamiento, la tira sigue desde donde la dejó
-        // el dedo hasta su lugar nuevo, con la misma transición.
-        setArrastre(0)
-      } else if (movilRef.current) {
-        setTarjetas(tira => [
-          ...Array.from({ length: -by }, (_, k) => ({ key: semilla.current++, indice: envolver(tira[0].indice - (-by - k)) })),
-          ...tira,
-        ])
-        setDesplazado(s => s + by)
-        setQuieto(true)
-        // El arrastre se suelta junto con el desplazamiento (y no antes)
-        // para que la tira no salte al agregar el panel nuevo a la izquierda.
-        temporizadores.current.push(window.setTimeout(() => { setDesplazado(0); setArrastre(0) }, 0))
-      } else {
-        // Computadora, hacia atrás: los paneles nuevos entran cerrados (con
-        // columna negativa, ancho 0) a la izquierda y, un instante después,
-        // se abren mientras el principal actual se comprime a columna.
-        setTarjetas(tira => [
-          ...Array.from({ length: -by }, (_, k) => ({ key: semilla.current++, indice: envolver(tira[0].indice - (-by - k)) })),
-          ...tira,
-        ])
-        columnaRef.current = by
-        setColumna(by)
-        setQuieto(true)
-        temporizadores.current.push(window.setTimeout(() => {
-          columnaRef.current = 0
-          setColumna(0)
-          setArrastre(0)
-        }, 30))
-      }
-      temporizadores.current.push(window.setTimeout(asentar, ms + 20))
+      setEstado(e => ({ actual: (((e.actual + by) % total) + total) % total, anterior: e.actual }))
+      setArrastre(0)
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [total, ms, asentar]
+    [total]
   )
 
   // Autoplay opcional (apagado por defecto: esta sección ya tiene su
@@ -249,7 +184,7 @@ export default function CarruselSqueeze({
     if (!autoplay || pausado || reducido || total < 2) return
     const id = window.setTimeout(() => avanzar(1), intervalo)
     return () => clearTimeout(id)
-  }, [autoplay, pausado, reducido, total, abierto, intervalo, avanzar])
+  }, [autoplay, pausado, reducido, total, actual, intervalo, avanzar])
 
   const alPresionarTecla = event => {
     const movimientos = { ArrowRight: 1, ArrowLeft: -1 }
@@ -257,9 +192,8 @@ export default function CarruselSqueeze({
     if (by === undefined) return
     event.preventDefault()
     avanzar(by)
-    // El panel que tenía el foco se quita de la tira al terminar el
-    // movimiento: el foco pasa al nuevo principal para poder seguir con
-    // las flechas del teclado.
+    // El foco pasa al nuevo producto del centro para poder seguir con las
+    // flechas del teclado.
     window.setTimeout(() => {
       raiz.current?.querySelector('.csq-panel[aria-selected="true"]')?.focus({ preventScroll: true })
     }, 0)
@@ -267,12 +201,11 @@ export default function CarruselSqueeze({
 
   // Deslizar con el dedo: eventos de puntero sobre ".csq-tira". Solo con
   // toque (o lápiz): con el mouse el carrusel no se arrastra, se avanza
-  // haciendo clic en el producto que asoma. La tira sigue al dedo y, al
-  // soltar, un recorrido horizontal de más de UMBRAL_DESLIZAR px pasa al
-  // producto siguiente o al anterior; si no, vuelve a su lugar.
+  // haciendo clic en un producto de los costados. La tira sigue al dedo
+  // y, al soltar, un recorrido horizontal de más de UMBRAL_DESLIZAR px
+  // pasa al producto siguiente o al anterior; si no, vuelve a su lugar.
   // "touch-action: pan-y" (en public.css) deja que el navegador siga
-  // manejando el scroll vertical de la página: si el gesto es vertical, el
-  // navegador lo toma y cancela el puntero (pointercancel), sin mover la tira.
+  // manejando el scroll vertical de la página.
   const alBajarPuntero = event => {
     if (event.pointerType === 'mouse' || total < 2) return
     gesto.current = { id: event.pointerId, x: event.clientX, y: event.clientY, arrastrando: false }
@@ -286,8 +219,9 @@ export default function CarruselSqueeze({
     if (!g.arrastrando) {
       if (Math.abs(dx) < HOLGURA_ARRASTRE || Math.abs(dx) < Math.abs(dy)) return
       g.arrastrando = true
+      setArrastrando(true)
       // Recién acá se captura el puntero: un toque simple sigue llegando
-      // como click al panel tocado (el que asoma lleva a ese producto).
+      // como click al panel tocado.
       event.currentTarget.setPointerCapture?.(event.pointerId)
     }
     setArrastre(reducido ? 0 : dx)
@@ -298,6 +232,7 @@ export default function CarruselSqueeze({
     if (!g || g.id !== event.pointerId) return
     gesto.current = null
     if (!g.arrastrando) return
+    setArrastrando(false)
     evitarClick.current = true
     window.setTimeout(() => { evitarClick.current = false }, 0)
     const dx = event.clientX - g.x
@@ -306,60 +241,41 @@ export default function CarruselSqueeze({
   }
 
   // Ir directo a un producto (puntos indicadores).
-  const irA = indice => avanzar(indice - abierto)
+  const irA = indice => avanzar(indice - actual)
 
   if (!total) return null
 
-  // Ancho del principal: con un solo producto, todo el ancho; si no, la
-  // fracción que corresponda. En celular el alto sale del ancho (panel
-  // cuadrado, como en 1.3.1) y el siguiente asoma en lo que sobra; en
-  // computadora el principal es apaisado, su alto queda limitado por
-  // "alturaMaxima" y lo que sobra es la columna del siguiente
-  // (--csq-columna). La foto se recorta centrada (object-fit: cover).
-  const fraccion = total > 1 ? (movil ? FRACCION_MOVIL : FRACCION_ESCRITORIO) : 1
+  // Medidas (en unidades del contenedor, "cqi"):
+  // - --csq-panel: ancho del producto actual. En celular, una fracción
+  //   fija del ancho. En computadora, lo que entra para que se vean los
+  //   tres (actual + dos costados escalados + separaciones), sin pasar del
+  //   alto máximo.
+  // - --csq-alto: alto del actual (y de la ventana), según la proporción.
+  // - --csq-paso: distancia entre el centro del actual y el de cada
+  //   costado.
+  const escala = movil ? ESCALA_COSTADO_MOVIL : ESCALA_COSTADO_ESCRITORIO
+  const gap = movil ? Math.min(separacion, SEPARACION_MOVIL) : separacion
+  const anchoPanel = total === 1
+    ? (movil ? `${FRACCION_MOVIL * 100}cqi` : `min(60cqi, calc(${numero(alturaMaxima)} * var(--csq-relacion)))`)
+    : movil
+      ? `${FRACCION_MOVIL * 100}cqi`
+      : `min(calc((100cqi - 2 * var(--csq-gap)) / ${1 + 2 * escala}), calc(${numero(alturaMaxima)} * var(--csq-relacion)))`
   const variables = {
-    '--csq-panel': `${fraccion * 100}cqi`,
-    '--csq-columna': 'calc(100cqi - var(--csq-panel) - var(--csq-gap))',
-    '--csq-alto': movil
-      ? 'calc(var(--csq-panel) / var(--csq-relacion))'
-      : `min(calc(var(--csq-panel) / ${RELACION_ESCRITORIO}), ${numero(alturaMaxima)})`,
-    '--csq-gap': numero(movil ? Math.min(separacion, SEPARACION_MOVIL) : separacion),
+    '--csq-relacion': relacionImagen,
+    '--csq-gap': numero(gap),
+    '--csq-panel': anchoPanel,
+    '--csq-alto': 'calc(var(--csq-panel) / var(--csq-relacion))',
+    '--csq-paso': `calc(var(--csq-panel) * ${(1 + escala) / 2} + var(--csq-gap))`,
+    '--csq-escala': escala,
     '--csq-radio': numero(radio),
     '--csq-ms': `${ms}ms`,
     '--csq-ease': 'cubic-bezier(0.16, 1, 0.3, 1)',
-    '--csq-relacion': relacionImagen,
-    // Ancho al que se dibuja la foto (siempre el del principal): así no se
-    // reescala mientras un panel se abre o se cierra, solo se ve más o
-    // menos de ella.
-    '--csq-hero': movil ? 'calc(var(--csq-alto) * var(--csq-relacion))' : 'var(--csq-panel)',
   }
 
-  // Ancho y margen de cada panel según su columna (0 = principal). En
-  // celular todos miden lo mismo y lo que se mueve es la tira; en
-  // computadora la tira queda quieta y se animan los anchos: los que ya
-  // pasaron (columna negativa) se cierran a 0, el principal se abre y los
-  // siguientes son columnas comprimidas (fuera de la vista desde la 2).
-  const anchoDe = col => {
-    if (movil) return 'var(--csq-panel)'
-    if (col < 0) return '0px'
-    return col === 0 ? 'var(--csq-panel)' : 'var(--csq-columna)'
-  }
-  const margenDe = (col, lugar) => {
-    if (lugar === 0) return 0
-    if (!movil && col <= 0) return 0
-    return 'var(--csq-gap)'
-  }
-
-  // En celular cada paso de la tira corre un panel entero; en los dos
-  // casos se suma lo que lleva arrastrado el dedo.
-  const pasos = movil ? desplazado : 0
-  const mover = `translateX(calc(${pasos} * (var(--csq-panel) + var(--csq-gap)) + ${arrastre}px))`
-  const transicionTira = quieto || gesto.current?.arrastrando ? 'none' : `transform var(--csq-ms) var(--csq-ease)`
+  const transicionTira = arrastrando ? 'none' : 'transform var(--csq-ms) var(--csq-ease)'
 
   // "raiz" ocupa todo el ancho disponible y es lo que se mide; el carrusel
-  // (".csq") va adentro, con el ancho máximo en computadora. Si se midiera
-  // el propio carrusel, al limitarlo a menos de ANCHO_MOVIL pasaría a modo
-  // celular, se soltaría el límite y volvería a cambiar sin parar.
+  // (".csq") va adentro.
   return (
     <div ref={raiz} className="csq-raiz">
       <div
@@ -394,36 +310,27 @@ export default function CarruselSqueeze({
               event.stopPropagation()
             }}
             className="csq-tira"
-            style={{ transform: mover, transition: transicionTira }}
+            style={{ transform: `translateX(${arrastre}px)`, transition: transicionTira }}
           >
-            {(() => {
-              // Centro de la fila visible (igual que "centroLetras" del
-              // título): cada panel entra desde el costado que le toca según
-              // cuán lejos está de este centro.
-              const centroTarjetas = (tarjetas.length - 1) / 2
-
-              return tarjetas.map((tarjeta, lugar) => {
-                const col = lugar + columna
-                const producto = productos[tarjeta.indice]
-
-                return (
-                  <PanelCarrusel
-                    key={tarjeta.key}
-                    ids={ids}
-                    tarjetaKey={tarjeta.key}
-                    producto={producto}
-                    esAbierto={col === 0}
-                    distancia={lugar - centroTarjetas}
-                    progresoEntrada={fuenteEntrada}
-                    reducido={reducido}
-                    onClick={() => col > 0 && avanzar(col)}
-                    ancho={anchoDe(col)}
-                    margenIzquierdo={margenDe(col, lugar)}
-                    sinTransicion={quieto || !medido}
-                  />
-                )
-              })
-            })()}
+            {productos.map((producto, indice) => {
+              const d = distanciaCircular(indice, actual, total)
+              const dAntes = distanciaCircular(indice, anterior, total)
+              // Se anima solo si se movió un lugar y estaba o queda a la
+              // vista; el que da la vuelta por fuera se reubica sin animar.
+              const anima = medido && Math.abs(d - dAntes) <= 1
+              return (
+                <PanelCarrusel
+                  key={producto.id ?? indice}
+                  ids={ids}
+                  producto={producto}
+                  distancia={d}
+                  progresoEntrada={fuenteEntrada}
+                  reducido={reducido}
+                  onClick={() => Math.abs(d) === 1 && avanzar(d)}
+                  anima={anima}
+                />
+              )
+            })}
           </div>
         </div>
 
@@ -435,7 +342,7 @@ export default function CarruselSqueeze({
                 type="button"
                 className="csq-punto"
                 aria-label={`Ir al producto ${i + 1}`}
-                aria-current={i === abierto ? 'true' : undefined}
+                aria-current={i === actual ? 'true' : undefined}
                 onClick={() => irA(i)}
               />
             ))}
@@ -444,7 +351,7 @@ export default function CarruselSqueeze({
 
         <motion.div id={`${ids}-panel`} role="tabpanel" aria-live="polite" className="csq-info" style={{ opacity: reducido ? 1 : opacidadAuxiliar }}>
           {productos.map((producto, i) => {
-            const mostrado = i === abierto
+            const mostrado = i === actual
             return (
               <div
                 key={producto.id ?? i}
@@ -477,76 +384,85 @@ export default function CarruselSqueeze({
 /*                                 piezas                                */
 /* -------------------------------------------------------------------- */
 
-// Un panel de la tira. El ancho y el margen los decide el carrusel (ver
-// anchoDe); en computadora se animan con una transición CSS. El que se ve
-// a la derecha (columna 1) es clickeable. Además suma la entrada por
-// scroll: mientras "progresoEntrada" va de 0 a 1, el panel se desplaza
-// desde el costado que le toca (según "distancia", su lugar en la fila
-// respecto del centro) hasta su posición final, con la misma curva de
-// opacidad que usa cada letra del título ([0, 0.85, 1] → [0, 0.4, 1]). Al
-// no recibir "progresoEntrada" el panel aparece directo, sin animación.
-function PanelCarrusel({
-  ids, tarjetaKey, producto, esAbierto, distancia, progresoEntrada, reducido, onClick, ancho, margenIzquierdo, sinTransicion,
-}) {
-  const xInicial = distancia * 50
+// Un producto de la tira, ubicado según "distancia" (0 = actual, -1 =
+// anterior, 1 = siguiente; más lejos queda oculto fuera de la vista). La
+// ubicación va en un contenedor con transición CSS; adentro, el botón
+// suma la entrada por scroll: mientras "progresoEntrada" va de 0 a 1, el
+// panel se desplaza desde el costado que le toca hasta su lugar, con la
+// misma curva de opacidad que usa cada letra del título.
+function PanelCarrusel({ ids, producto, distancia, progresoEntrada, reducido, onClick, anima }) {
+  const esActual = distancia === 0
+  const lejos = Math.abs(distancia) > 1
+  // Los que están más lejos que los costados esperan fuera de la vista,
+  // un paso más allá, del lado que les toca.
+  const lugar = Math.max(-2, Math.min(2, distancia))
+  const escala = esActual ? 1 : 'var(--csq-escala)'
+
+  const xInicial = lugar * 50
   const x = useTransform(progresoEntrada, [0, 1], [reducido ? 0 : xInicial, 0])
   const opacidad = useTransform(progresoEntrada, [0, 0.85, 1], [reducido ? 1 : 0, reducido ? 1 : 0.4, 1])
 
   return (
-    <motion.button
-      type="button"
-      role="tab"
-      id={`${ids}-tab-${tarjetaKey}`}
-      aria-selected={esAbierto}
-      aria-controls={`${ids}-panel`}
-      aria-label={esAbierto ? producto.nombre : `Ver siguiente: ${producto.nombre}`}
-      tabIndex={esAbierto ? 0 : -1}
-      onClick={onClick}
-      className="csq-panel"
+    <div
+      className="csq-lugar"
+      data-lugar={esActual ? 'actual' : lejos ? 'oculto' : 'costado'}
+      aria-hidden={lejos || undefined}
       style={{
-        x,
-        opacity: opacidad,
-        width: ancho,
-        marginLeft: margenIzquierdo,
-        borderRadius: 'var(--csq-radio)',
-        transitionProperty: 'width, margin-left',
-        transitionDuration: sinTransicion ? '0s' : 'var(--csq-ms)',
-        transitionTimingFunction: 'var(--csq-ease)',
+        transform: `translateX(calc(-50% + ${lugar} * var(--csq-paso))) scale(${escala})`,
+        opacity: lejos ? 0 : 1,
+        visibility: lejos ? 'hidden' : 'visible',
+        zIndex: esActual ? 2 : 1,
+        transition: anima
+          ? 'transform var(--csq-ms) var(--csq-ease), opacity var(--csq-ms) var(--csq-ease), visibility var(--csq-ms)'
+          : 'opacity var(--csq-ms) var(--csq-ease), visibility var(--csq-ms)',
       }}
     >
-      <FotoPanel producto={producto} />
+      <motion.button
+        type="button"
+        role="tab"
+        id={`${ids}-tab-${producto.id}`}
+        aria-selected={esActual}
+        aria-controls={`${ids}-panel`}
+        aria-label={esActual ? producto.nombre : `Ver ${distancia < 0 ? 'anterior' : 'siguiente'}: ${producto.nombre}`}
+        tabIndex={esActual ? 0 : -1}
+        onClick={onClick}
+        className="csq-panel"
+        style={{ x, opacity: opacidad, borderRadius: 'var(--csq-radio)' }}
+      >
+        <FotoPanel producto={producto} cerca={Math.abs(distancia) <= 2} />
 
-      {producto.categoria_nombre && (
-        <span
-          aria-hidden="true"
-          className="csq-chip"
-          style={{ opacity: esAbierto ? 1 : 0, transition: 'opacity var(--csq-ms) var(--csq-ease)' }}
-        >
-          {producto.categoria_nombre}
-        </span>
-      )}
-    </motion.button>
+        {producto.categoria_nombre && (
+          <span
+            aria-hidden="true"
+            className="csq-chip"
+            style={{ opacity: esActual ? 1 : 0, transition: 'opacity var(--csq-ms) var(--csq-ease)' }}
+          >
+            {producto.categoria_nombre}
+          </span>
+        )}
+      </motion.button>
+    </div>
   )
 }
 
-// La imagen se dibuja al tamaño del panel principal (--csq-hero) y
-// centrada, igual que en la versión 1.3.1 (así en celular se ve idéntica).
-function FotoPanel({ producto }) {
-  const caja = { width: 'var(--csq-hero)', minWidth: '100%' }
+// La foto se muestra entera dentro del panel (que ya tiene su misma
+// proporción, 4:5): "object-fit: contain" en public.css. Las fotos que
+// están a la vista o a un paso se cargan enseguida (para que no aparezca
+// un panel vacío al avanzar); las demás, recién cuando se acercan.
+function FotoPanel({ producto, cerca }) {
   if (producto.imagen_principal) {
     return (
       <img
         src={producto.imagen_principal}
         alt={producto.nombre}
         draggable={false}
-        loading="lazy"
+        loading={cerca ? 'eager' : 'lazy'}
         className="csq-imagen"
-        style={caja}
       />
     )
   }
   return (
-    <span aria-hidden="true" className="csq-imagen csq-sin-imagen" style={caja}>▱</span>
+    <span aria-hidden="true" className="csq-imagen csq-sin-imagen">▱</span>
   )
 }
 
