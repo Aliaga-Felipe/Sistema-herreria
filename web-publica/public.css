@@ -494,11 +494,11 @@
 
 /* ---------------------------------------------------------------------
    CARRUSEL DE PRODUCTOS DESTACADOS (ver CarruselSqueeze.jsx)
-   Un producto principal grande y un fragmento del siguiente asomando a
-   la derecha, con puntos indicadores debajo; igual en celular y en
-   computadora. Se avanza con clic en el que asoma, las flechas o los
-   puntos; con el dedo también se desliza. Misma paleta y tipografía que
-   el resto del sitio.
+   Tres productos a la vez (anterior, actual y siguiente), todos en 4:5 y
+   con la foto entera. El actual va al centro y más grande; los de los
+   costados, más chicos y atenuados. En celular los costados asoman. Se
+   avanza con clic en un costado, las flechas o los puntos; con el dedo
+   también se desliza. Misma paleta y tipografía que el resto del sitio.
    --------------------------------------------------------------------- */
 .csq-raiz { width: 100%; }
 .csq { width: 100%; margin-inline: auto; }
@@ -519,14 +519,25 @@
 .csq-flecha:focus-visible { outline: 2px solid var(--arena); outline-offset: 2px; }
 
 /* "clip" (y no solo "hidden") impide que el navegador desplace la ventana
-   por dentro al enfocar el panel que asoma: la tira se mueve solo con su
-   transform. */
-.csq-ventana { width: 100%; overflow: hidden; overflow: clip; }
-.csq-tira { display: flex; height: 100%; width: max-content; }
+   por dentro al enfocar un panel de los costados: los paneles se mueven
+   solo con su transform. */
+.csq-ventana { position: relative; width: 100%; overflow: hidden; overflow: clip; }
+.csq-tira { position: relative; height: 100%; width: 100%; }
 
 /* La tira se desliza con el dedo (con el mouse no se arrastra); "pan-y"
    deja el scroll vertical de la página en manos del navegador. */
 .csq-tira { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+
+/* Cada producto se ubica desde el centro de la ventana (el transform lo
+   pone el componente según su distancia al actual). */
+.csq-lugar {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--csq-panel);
+  height: var(--csq-alto);
+  transform-origin: center center;
+}
 
 .csq-puntos { display: flex; justify-content: center; flex-wrap: wrap; gap: 2px; margin-top: 14px; }
 .csq-punto {
@@ -555,31 +566,34 @@
 
 .csq-panel {
   position: relative;
+  display: block;
+  width: 100%;
   height: 100%;
-  flex-shrink: 0;
   overflow: hidden;
   padding: 0;
   border: 1px solid var(--borde-claro);
   background: var(--carbon);
 }
 .csq-panel:focus-visible { outline: 2px solid var(--arena); outline-offset: 2px; }
-/* El que asoma es clickeable: lleva a ese producto. */
+/* Los de los costados son clickeables: llevan a ese producto. */
 .csq-panel[aria-selected='false'] { cursor: pointer; }
 .csq-panel[aria-selected='true'] { cursor: default; }
-.csq-panel .csq-imagen { transition: filter var(--transicion); }
+.csq-panel .csq-imagen { transition: filter var(--csq-ms) var(--csq-ease); }
+.csq-lugar[data-lugar='costado'] .csq-imagen { filter: brightness(0.55); }
 @media (hover: hover) and (pointer: fine) {
-  .csq-panel[aria-selected='false']:hover .csq-imagen { filter: brightness(1.12); }
+  .csq-lugar[data-lugar='costado'] .csq-panel:hover .csq-imagen { filter: brightness(0.85); }
 }
 
+/* La foto se ve entera: el panel ya tiene la proporción de las fotos
+   (4:5) y "contain" garantiza que nunca se recorte, aunque alguna foto
+   vieja no fuera exactamente 4:5. */
 .csq-imagen {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  max-width: none;
+  inset: 0;
+  width: 100%;
   height: 100%;
-  transform: translateX(-50%);
-  object-fit: cover;
+  max-width: none;
+  object-fit: contain;
 }
 .csq-sin-imagen { display: flex; align-items: center; justify-content: center; color: var(--gris-piedra); font-size: 2rem; }
 
