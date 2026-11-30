@@ -201,13 +201,11 @@ export default function ProductoDetalle() {
             </div>
             <p className="detalle-precio">{precioPublico(producto.precio_venta, config.moneda)}</p>
             {/* Disponibilidad destacada, justo debajo del precio (#83). Es el
-                texto que carga el admin (texto plano, React lo escapa) o, si
-                no tiene, el genérico. También sigue abajo, junto a las
+                texto que carga el admin, sin título (texto plano, React lo
+                escapa; si es largo, sigue en varias líneas) o, si no tiene,
+                el genérico. También sigue abajo, junto a las
                 medidas y en el pie de la ficha. */}
-            <p className="detalle-disponibilidad">
-              <span className="detalle-disponibilidad-titulo">Disponibilidad</span>{' '}
-              <span>{producto.disponibilidad || 'Fabricado a pedido en nuestro taller'}</span>
-            </p>
+            <p className="detalle-disponibilidad">{producto.disponibilidad || 'Fabricado a pedido en nuestro taller'}</p>
 
             {producto.historia && <p className="detalle-historia">{producto.historia}</p>}
 

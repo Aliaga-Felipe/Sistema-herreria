@@ -900,29 +900,26 @@
 @media (min-width: 640px) { .chapita-producto { width: 190px; max-width: 220px; } }
 
 .detalle-precio { font-size: 1.5rem; color: var(--arena); font-family: var(--fuente-display); margin-bottom: 10px; }
-/* Disponibilidad debajo del precio: forma un bloque con él (#83). */
+/* Disponibilidad debajo del precio: forma un bloque con él (#83). Solo
+   el mensaje, con un punto al lado de la primera línea; si es largo,
+   sigue en varias líneas alineadas con la primera. */
 .detalle-disponibilidad {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
+  position: relative;
+  max-width: 46ch;
   margin-bottom: 26px;
+  padding-left: 18px;
   font-family: var(--fuente-texto);
   font-size: 1.02rem;
+  line-height: 1.5;
   color: var(--texto-claro);
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.detalle-disponibilidad-titulo {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-eyebrow);
-  letter-spacing: var(--ls-eyebrow);
-  text-transform: uppercase;
-  color: var(--arena);
-}
-.detalle-disponibilidad-titulo::before {
+.detalle-disponibilidad::before {
   content: '';
+  position: absolute;
+  left: 0;
+  top: 0.62em;
   width: 7px;
   height: 7px;
   border-radius: 50%;
