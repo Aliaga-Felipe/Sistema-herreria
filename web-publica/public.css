@@ -899,7 +899,32 @@
 .chapita-numero { position: absolute; left: 74%; top: 66%; transform: translate(-50%, -50%); font-family: var(--fuente-mono); font-weight: 600; letter-spacing: 0.02em; color: #2a2622; font-size: 5.4cqw; white-space: nowrap; }
 @media (min-width: 640px) { .chapita-producto { width: 190px; max-width: 220px; } }
 
-.detalle-precio { font-size: 1.5rem; color: var(--arena); font-family: var(--fuente-display); margin-bottom: 26px; }
+.detalle-precio { font-size: 1.5rem; color: var(--arena); font-family: var(--fuente-display); margin-bottom: 10px; }
+/* Disponibilidad debajo del precio: forma un bloque con él (#83). Solo
+   el mensaje, con un punto al lado de la primera línea; si es largo,
+   sigue en varias líneas alineadas con la primera. */
+.detalle-disponibilidad {
+  position: relative;
+  max-width: 46ch;
+  margin-bottom: 26px;
+  padding-left: 18px;
+  font-family: var(--fuente-texto);
+  font-size: 1.02rem;
+  line-height: 1.5;
+  color: var(--texto-claro);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.detalle-disponibilidad::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.62em;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--arena);
+}
 
 /* Historia del producto: tipografía "máquina de escribir" (--fuente-historia,
    Courier Prime), como bloque editorial destacado antes de la ficha técnica.

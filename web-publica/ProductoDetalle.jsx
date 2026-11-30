@@ -200,6 +200,12 @@ export default function ProductoDetalle() {
               <ChapitaProducto idPieza={producto.chapita_id} />
             </div>
             <p className="detalle-precio">{precioPublico(producto.precio_venta, config.moneda)}</p>
+            {/* Disponibilidad destacada, justo debajo del precio (#83). Es el
+                texto que carga el admin, sin título (texto plano, React lo
+                escapa; si es largo, sigue en varias líneas) o, si no tiene,
+                el genérico. También sigue abajo, junto a las
+                medidas y en el pie de la ficha. */}
+            <p className="detalle-disponibilidad">{producto.disponibilidad || 'Fabricado a pedido en nuestro taller'}</p>
 
             {producto.historia && <p className="detalle-historia">{producto.historia}</p>}
 
